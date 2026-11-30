@@ -72,6 +72,7 @@ namespace KippixHelper
                 if (host == null || host.ActualWidth <= 0) return;
                 double sw = DesignWidth, sh = DesignHeight;
                 bool changed = false;
+                int pendingWas = pending.Count;
 
                 foreach (string screen in new[] { "home", "game" })
                 {
@@ -127,7 +128,7 @@ namespace KippixHelper
                     logger.Info("Kippix: a layout from another screen size: parts off the screen brought back on");
                     ApplyMasterOffsets();
                 }
-                SaveSettings();
+                if (changed || pending.Count != pendingWas) SaveSettings();   // (1.1.2: only when something changed; it saved every upkeep while a screen was still to be checked)
             }
             catch (Exception ex) { logger.Warn("Kippix: layout fit: " + ex.Message); }
         }

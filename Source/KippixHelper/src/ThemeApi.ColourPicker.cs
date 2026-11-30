@@ -46,7 +46,7 @@ namespace KippixHelper
 
         public bool ColourPickerShown { get { return colourOpen; } }
         public string ColourPickerTitle { get; private set; }
-        public ImageSource ColourWheel { get { return cpWheel ?? (cpWheel = MakeColourWheel()); } }
+        public ImageSource ColourWheel { get { return colourOpen ? (cpWheel ?? (cpWheel = MakeColourWheel())) : cpWheel; } }   // (1.1.2: drawn the first time the picker opens, not at start-up)
         public Thickness ColourMarkerMargin
         {
             get { double a = cpH * Math.PI / 180; return new Thickness(CpR + Math.Cos(a) * cpS * CpR - 14, CpR + Math.Sin(a) * cpS * CpR - 14, 0, 0); }
@@ -87,6 +87,7 @@ namespace KippixHelper
             colourOpen = true;
             PlaySound("select");
             NotifyColour();
+            Notify("ColourWheel");
             Notify("ColourPickerTitle");
             Notify("ColourPickerShown");
             ui.BeginInvoke(new Action(HookColourMouse), DispatcherPriority.Loaded);

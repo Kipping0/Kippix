@@ -51,8 +51,22 @@ namespace KippixHelper
             return fe0;
         }
 
+        /// <summary>
+        /// (1.1.2) The names more than one part of the theme has (a screen's pages each with their own template, the gallery's
+        /// viewer and grid, add-ons' parts on home and the game page): for these the one showing wins. Every other name is
+        /// unique, so the first one found is it, as before 1.0.7: looking for a part that wasn't showing walked the whole of
+        /// Playnite's window each time (hundreds of times a second), which is what made full screen sluggish from 1.0.7 on.
+        /// </summary>
+        private static readonly HashSet<string> SharedNames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "BackgroundChanger_PluginBackgroundImage", "ExtraMetadataLoader_LogoLoaderControl", "KX_GalleryControls", "KX_GalleryEditButton",
+            "KX_GalleryMoreButton", "KX_GalleryMoreFirst", "KX_GalleryMoreMenu", "KX_PageChipList", "KX_PageHeroButton", "KX_PageRowList",
+            "KX_PageTileList", "KX_ShuffleCover", "KX_WideBg", "PART_ImageBackground", "PART_ImageCover", "PART_Track", "PART_ViewHost"
+        };
+
         private static FrameworkElement FindByNameWalk(DependencyObject root, string name)
         {
+            bool shared = name != null && SharedNames.Contains(name);
             // (1.0.7) a screen's designs can use the same names (each in its own template): the one showing wins, and the first
             // found when none of them is showing
             FrameworkElement hidden = null;
@@ -64,7 +78,7 @@ namespace KippixHelper
                 var fe = d as FrameworkElement;
                 if (fe != null && fe.Name == name)
                 {
-                    if (fe.IsVisible) return fe;
+                    if (!shared || fe.IsVisible) return fe;
                     if (hidden == null) hidden = fe;
                     continue;   // (nothing inside a hidden one is showing)
                 }

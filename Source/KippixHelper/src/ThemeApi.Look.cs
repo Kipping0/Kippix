@@ -45,6 +45,8 @@ namespace KippixHelper
         private KeyEventArgs padSeenBeforeAmbient;   // the last controller press seen with the screensaver off (the A on "Try it now" still bubbling up)
         private ControllerInput ambientWakeButton = ControllerInput.None;
         private DateTime ambientWakeAt;
+        private Key ambientKeyWake = Key.None;   // the key that woke it: maybe Playnite's copy of a controller press that comes just after
+        private DateTime ambientKeyWakeAt;
 
         /// <summary>A controller button while the screensaver is up: it goes, and the press does nothing else.</summary>
         private void OnPadForAmbient(object sender, KeyEventArgs e)
@@ -52,8 +54,9 @@ namespace KippixHelper
             try
             {
                 var button = PadButton(e);
+                if (button != ControllerInput.None && !ambientOn && (ambientWakeButton != ControllerInput.None || ambientKeyWake != Key.None) && !IsPadRelease(e) && InMainWindow(sender) && (AmbientWakeRepeat(button) || AmbientWokeByCopy(button))) { e.Handled = true; lastPadEvent = e; padHandled = e; return; }   // the button that woke it, still held: its repeats do nothing either
                 if (button == ControllerInput.None) return;
-                if (!ambientOn) { padSeenBeforeAmbient = e; return; }
+                if (!ambientOn) { padSeenBeforeAmbient = e; if (!IsPadRelease(e)) lastInput = DateTime.Now; return; }   // (A / B / X / Y… count as input too: they never reach PreviewKeyDown)
                 if (ReferenceEquals(e, padSeenBeforeAmbient) || IsPadRelease(e) || !lookFullscreen || !InMainWindow(sender)) return;
                 e.Handled = true;
                 lastPadEvent = e;   // (the theme's early pad handler and the window's key handler leave it alone: B doesn't go back, A doesn't press)
@@ -79,6 +82,59 @@ namespace KippixHelper
                 lastPadEvent = e;
             }
             catch (Exception) { }
+        }
+
+        // the D-pad, the left stick and the triggers also come as an arrow / Page Up / Page Down key next to the controller
+        // press (and again with each repeat while held): while the button that woke the screensaver is held, those do nothing
+        private static Key PadNavKey(ControllerInput b)
+        {
+            if (b == ControllerInput.DPadUp || b == ControllerInput.LeftStickUp) return Key.Up;
+            if (b == ControllerInput.DPadDown || b == ControllerInput.LeftStickDown) return Key.Down;
+            if (b == ControllerInput.DPadLeft || b == ControllerInput.LeftStickLeft) return Key.Left;
+            if (b == ControllerInput.DPadRight || b == ControllerInput.LeftStickRight) return Key.Right;
+            if (b == ControllerInput.TriggerLeft) return Key.PageUp;
+            if (b == ControllerInput.TriggerRight) return Key.PageDown;
+            return Key.None;
+        }
+
+        private static bool IsLeftStickWay(ControllerInput b)
+        {
+            return b == ControllerInput.LeftStickUp || b == ControllerInput.LeftStickDown || b == ControllerInput.LeftStickLeft || b == ControllerInput.LeftStickRight;
+        }
+
+        private bool AmbientWakeHeld()
+        {
+            if (ambientWakeButton == ControllerInput.None) return false;
+            double s = (DateTime.Now - ambientWakeAt).TotalSeconds;
+            return s >= 0 && s <= 5;   // (a clock put back isn't "still held")
+        }
+
+        /// <summary>A press of the button that woke the screensaver, still held (a repeat; the stick: leaning any way).</summary>
+        private bool AmbientWakeRepeat(ControllerInput button)
+        {
+            if (button == ControllerInput.None || !AmbientWakeHeld()) return false;
+            return button == ambientWakeButton || (IsLeftStickWay(button) && IsLeftStickWay(ambientWakeButton));
+        }
+
+        /// <summary>The arrow / Page key Playnite sends as a copy of that button.</summary>
+        private bool AmbientWakeCopy(Key key)
+        {
+            if (key == Key.None || !AmbientWakeHeld()) return false;
+            if (IsLeftStickWay(ambientWakeButton)) return key == Key.Up || key == Key.Down || key == Key.Left || key == Key.Right;
+            return key == PadNavKey(ambientWakeButton);
+        }
+
+        /// <summary>The controller press whose key copy got there first and woke it: from now on it's the button that woke it.</summary>
+        private bool AmbientWokeByCopy(ControllerInput button)
+        {
+            if (ambientKeyWake == Key.None) return false;
+            double ms = (DateTime.Now - ambientKeyWakeAt).TotalMilliseconds;
+            if (ms < 0 || ms > 90) { ambientKeyWake = Key.None; return false; }   // (too late to be its copy)
+            if (PadNavKey(button) != ambientKeyWake) return false;
+            ambientKeyWake = Key.None;
+            ambientWakeButton = button;
+            ambientWakeAt = DateTime.Now;
+            return true;
         }
 
         private static int NextIn(int[] list, int now)
@@ -578,9 +634,12 @@ namespace KippixHelper
                 if (ambientOn && IsMainWindow(sender))
                 {
                     StopAmbient();
+                    ambientKeyWake = e.Key;   // (the controller press it may be a copy of comes next: OnPadForAmbient)
+                    ambientKeyWakeAt = DateTime.Now;
                     e.Handled = true;   // the button that woke it does nothing else
                     return;
                 }
+                if (IsMainWindow(sender) && AmbientWakeCopy(e.Key)) { e.Handled = true; return; }   // nor the key Playnite sends as a copy of the controller press that woke it
                 if (IsMainWindow(sender))
                 {
                     if (LookExtraKey(e)) { e.Handled = true; return; }   // Left / Right on this round's amount rows
@@ -624,13 +683,27 @@ namespace KippixHelper
             return padKind != 1 && NavKeys.Contains(e.Key);
         }
 
+        private DateTime lastAmbientTick = DateTime.MinValue;
+
         /// <summary>From the 2 second timer: time for ambient mode?</summary>
         private void AmbientTick()
         {
+            // a long gap since the last look (the timer runs every 2 s, put off up to 6 s while moving): the PC slept, hibernated,
+            // the clock was changed or Playnite was stuck, so the hours "idle" weren't spent in front of the home screen
+            var now = DateTime.Now;
+            double gap = (now - lastAmbientTick).TotalSeconds;
+            bool jumped = lastAmbientTick != DateTime.MinValue && (gap > 60 || gap < 0);
+            lastAmbientTick = now;
             if (!settings.AmbientMode || ambientOn || !IsFullscreen) return;
-            if (openPanel != null || detailsOpen || gameRunningNow) return;
+            if (jumped)
+            {
+                lastInput = now;
+                logger.Info("Kippix: screensaver: the clock jumped " + (gap < 0 ? "back " : "") + Math.Round(Math.Abs(gap) / 60, 1) + " min since the last look (sleep, hibernate, a clock change or a busy Playnite): idle time starts again");
+            }
+            // only time idle in front of the home screen counts: not over a game or another app, a menu or the game page
+            if (openPanel != null || detailsOpen || gameRunningNow) { lastInput = now; return; }
             var w = Application.Current != null ? Application.Current.MainWindow : null;
-            if (w == null || !w.IsActive) return;
+            if (w == null || !w.IsActive) { lastInput = now; return; }
             if ((DateTime.Now - lastInput).TotalMinutes < settings.AmbientMinutes) return;
             StartAmbient();
         }

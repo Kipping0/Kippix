@@ -543,7 +543,7 @@ namespace KippixHelper
         public bool ShowFreestyle = true;
         public bool SplashStandAside = true;
         public bool LaunchCover = true;            // (1.1.0, issues #79 / #80) no desktop between Kippix and the game (ThemeApi.LaunchCover.cs)
-        public int LaunchCoverWait = 20;           // the longest it waits for the game to fill the screen (10, 20, 30, 60 seconds)
+        public int LaunchCoverWait = 10;           // the longest it waits for the game (10, 20, 30, 60 seconds; 1.1.2: 10 to start with)
 
         // ---- 1.0.1 ----
         // Media › Shows & movies: folders of your own videos (ThemeApi.LocalMedia.cs)
